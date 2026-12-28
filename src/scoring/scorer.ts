@@ -22,6 +22,11 @@ export type RepoScore = {
   modelScores: ModelScore[];
 };
 
+/** How far a check passes for one agent: its own files where they differ from the shared ones. */
+export function passFor(s: Pick<SignalResult, "pass" | "byModel">, modelId: string): number {
+  return s.byModel?.[modelId] ?? s.pass;
+}
+
 function scoreOneModel(profile: ModelProfile, signals: SignalResult[]): ModelScore {
   let earned = 0;
   const contributions: ModelScore["contributions"] = [];
@@ -29,13 +34,14 @@ function scoreOneModel(profile: ModelProfile, signals: SignalResult[]): ModelSco
 
   for (const s of signals) {
     const w = profile.weights[s.id] ?? 0;
-    const contribution = s.pass * w;
+    const pass = passFor(s, profile.id);
+    const contribution = pass * w;
     earned += contribution;
 
     contributions.push({
       weight: w,
       contribution,
-      pass: s.pass,
+      pass,
       signalId: s.id,
     });
   }
@@ -49,10 +55,8 @@ function scoreOneModel(profile: ModelProfile, signals: SignalResult[]): ModelSco
   };
 }
 
-// Strip the absolute repo-root prefix so persisted/rendered paths never leak
-// the scanner's local filesystem layout. Signals are written individually —
-// some already return relative paths, some don't — normalising once here is
-// the reliable belt-and-braces.
+// Some signals return absolute paths. Relativised once here so no stored or
+// rendered path carries the scanner's filesystem layout.
 function toRelative(repoPath: string, p: string | undefined): string | undefined {
   if (!p) {
     return p;
@@ -102,7 +106,7 @@ export function topImprovements(
   return signals
     .map((s) => {
       const w = profile.weights[s.id] ?? 0;
-      const scoreGain = (((1 - s.pass) * w) / weightSum) * 100;
+      const scoreGain = (((1 - passFor(s, modelId)) * w) / weightSum) * 100;
 
       return { signalResult: s, scoreGain };
     })
@@ -113,6 +117,9 @@ export function topImprovements(
       label: signalResult.label,
       signalId: signalResult.id,
       scoreGain: Math.round(scoreGain * 10) / 10,
-      suggestion: SIGNAL_BY_ID[signalResult.id]?.improveSuggestion ?? "",
+      suggestion:
+        SIGNAL_BY_ID[signalResult.id]?.modelSuggestion?.[modelId] ??
+        SIGNAL_BY_ID[signalResult.id]?.improveSuggestion ??
+        "",
     }));
 }

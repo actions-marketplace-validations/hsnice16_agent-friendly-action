@@ -2,9 +2,163 @@
 
 All notable changes to `agent-friendly-action` are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the action follows [Semantic Versioning](https://semver.org/).
 
-This file is the consumer-facing log: it records what changed in each release of the action — including changes to the **vendored scorer** (signals, weights, scoring logic) that come in from the upstream [`agent-friendly-code`](https://github.com/hsnice16/agent-friendly-code) repo. Anything that affects the score a PR receives belongs here.
+Consumer-facing: anything that changes a PR's score, the comment or the Marketplace listing, including vendored scorer changes from upstream [`agent-friendly-code`](https://github.com/hsnice16/agent-friendly-code). CI, build, test and doc-only changes stay in commits and PRs.
 
-What does **not** belong here: pure CI / build / lint / test plumbing, dev-only refactors, or doc-only edits that don't change behaviour. Those stay in commit messages and PR descriptions.
+## [Unreleased]
+
+## [0.1.17] - 2026-12-25
+
+### Fixed
+
+- Git hooks committed as a script (`.githooks/pre-commit`, `tools/pre-push`, `ui/.husky/pre-commit`) and Vite+ hooks (`.vite-hooks/`) now pass the hooks check.
+- Tests, linter, type config and manifests are found inside a monorepo's packages.
+- More license, contributing, README and linter files are recognised, and mise, asdf, Poetry and PDM files count towards the dev setup.
+- Skills grouped in subfolders count for Grok Build and Pi, a subproject's skills for Grok Build, and flat `.md` skills for Kimi Code CLI and OpenHands. `AGENTS.override.md` counts for Pi, and `.claude/AGENTS.md` for Claude Code.
+- An empty `AGENTS.md` hides CLAUDE.md from Pi, as it does when Pi runs.
+- The base is the commit GitHub merged the pull request onto, so changes made on the base branch since are no longer credited to the pull request.
+- `base-ref` with a branch name no longer cuts a full clone's history short.
+- Another bot's comment that quotes this action's is no longer overwritten.
+
+## [0.1.16] - 2026-12-23
+
+### Added
+
+- `comment: on-change` starts a comment only when a check changed. An existing comment is still updated, including when a later push undoes the change. The default stays `always`.
+- The comment links to the repo's full report on agentfriendlycode.com. Private repos, and repos on GitHub Enterprise Server, get a link to the list of checks instead, so their name is never in the link.
+
+### Changed
+
+- `agents-badge-token` is optional: leave it out and the action runs. Workflows that pass it work as before, and an empty value still turns the action off.
+
+### Fixed
+
+- Pull requests from forks, and from Dependabot with a read-only token, no longer fail the check. The report goes to the job summary.
+- When a job lacks `pull-requests: write`, the error says so and the report is in the job summary.
+
+## [0.1.15] - 2026-12-19
+
+### Changed
+
+- Each agent's score counts only the instruction files and skill folders its own docs say it reads. Codex, Kimi Code CLI and Gemini CLI no longer get credit for a CLAUDE.md. Claude Code is graded on CLAUDE.md and what it imports, and now on `.claude/skills/`. Skills in `.cursor/skills/`, `.devin/skills/`, `.gemini/skills/`, `.kimi-code/skills/`, `.openhands/skills/` or `.pi/skills/` count for the agents that load them.
+- "Checks that changed" names any agent whose result for a check moved differently from the shared one, and lists a check that moved only for some agents.
+
+### Fixed
+
+- `.aider.conf.yml` with `lint-cmd` or `test-cmd` written as a YAML block list now gets full credit, like `read:` already did.
+
+## [0.1.14] - 2026-12-15
+
+### Changed
+
+- Cursor is shown as Grok Build, its new name (the `cursor` model id is unchanged), with its rationale and sources pointing at the Grok Build docs. The `.cursorrules` fix text now says the docs call it legacy and due to be deprecated, and the `.openhands/setup.sh` description says only OpenHands Enterprise runs it automatically, before the first turn. Kimi Code CLI's rationale now says it dispatches sub-agents only when asked, including by a multi-agent mode, and cites its changelog. Vendored from the upstream scorer; no weights or scores change.
+
+## [0.1.13] - 2026-11-27
+
+### Changed
+
+- Reweighted after a fresh audit of each agent's docs: Cursor `agents_md` 0.8 → 1.0 and Devin `agents_md` 0.6 → 0.9, since both read AGENTS.md with no setting; Kimi Code CLI `size` 0.4 → 0.5, since it no longer splits work across sub-agents unless asked. Vendored from the upstream scorer. Only Cursor, Devin and Kimi scores can move.
+
+## [0.1.12] - 2026-11-27
+
+### Fixed
+
+- Under `pull_request_target`, which checks out the base branch, the action no longer compares the base with itself: unless the PR head is checked out, it exits with a warning.
+
+### Security
+
+- Links to folders, or thousands of folders, can no longer stall scoring: the file walks (file count, tests beside the code, Cursor rules, Checkstyle) no longer descend into folder links, the file count counts each link as one file as git does, and the Cursor rules and skills checks list each folder once. Vendored from the upstream scorer. Only a repo with links to folders can score differently.
+
+## [0.1.11] - 2026-11-25
+
+### Fixed
+
+- A directory named `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.openhands/setup.sh` or `.aider.conf.yml` no longer counts as an empty file (0.2); the check moves on to the next candidate, or scores 0. Vendored from the upstream scorer.
+- A directory named `CONTRIBUTING.md`, `LICENSE` or `.cursorrules` no longer passes as that file. A licence folder (`license/LICENSE.txt`) and a `CONTRIBUTING/README.md` still count. Vendored from the upstream scorer.
+- Reproducible dev env counts each tool once, as documented: the Compose spellings, `flake.nix` / `shell.nix` / `default.nix`, and the two devcontainer paths are each one tool, so two of them alone now score 0.7, not 1. A directory named like an artifact (`Makefile/`) no longer counts, and a `package.json` `scripts` that is not an object no longer counts its characters. Vendored from the upstream scorer.
+
+### Security
+
+- A hostile `.gitignore`, alone or paired with file names built to match it slowly, can no longer stall scoring: runs of `**/` collapse to one, lines with more than three wildcards (or more than two `*` in one path segment), over 256 characters or past the first 1,000 are skipped, and matching stops consulting `.gitignore` past a fixed amount of work. The file-count walk also stops after 20,000 folders, so a tree of folders holding only dotfiles can't stall it; such a tree scores as very large. Vendored from the upstream scorer. Normal `.gitignore` files score the same.
+
+## [0.1.10] - 2026-11-20
+
+### Changed
+
+- The static checks recognise each language's standard files, so a well set-up repo passes whatever it is written in. Vendored from the upstream scorer. Scores only go up, except that a `setup.cfg` with no linter section no longer counts as a linter config.
+  - Linter: .NET, F# and Kotlin rules in `.editorconfig` (`dotnet_`, `csharp_`, `fsharp_`, `ktlint_` keys), `.globalconfig` and `stylecop.json`, every ESLint, Prettier and Biome config name, oxlint, dprint, Stylelint, XO, Checkstyle wherever a Java build keeps it, Spotless, Error Prone, detekt and ktlint in Gradle or Maven build files, HLint, Fourmolu, ameba, Zig's `addFmt`, `[lints]` in `Cargo.toml`, linter keys in `package.json`, and more.
+  - Type configuration: C and C++, Dart, PHPStan, Psalm, `tsconfig.base.json`, Sorbet, Xcode projects and more typed languages; a CMake or Meson file in a Python package does not count.
+  - Tests: test files beside the code earn full credit; module test folders such as `app/src/test` and `src/commonTest`, .NET and Xcode test projects, and more test-file names count; a `package.json` test script alone earns 70%.
+  - Dependency manifest, linter and type checks also look one folder down (`src/`, `dotnet/`), skipping examples, docs, tests and vendored code.
+  - Dev environment: a language toolchain that installs and builds in one command (`Cargo.toml`, `go.mod`, a .NET solution, `Package.swift` and others) counts as one setup file.
+  - Pre-commit, CI, license and README: more hook frameworks, CI systems, licence file names and README locations.
+
+### Fixed
+
+- The dependency-manifest check counts a root `.slnx` solution (the .NET 10 default) and `Directory.Packages.props`, so .NET repos laid out that way no longer fail it. Vendored from the upstream scorer.
+- The GEMINI.md check no longer hangs on a file full of unclosed code fences or repeated `@AGENTS.md` imports; scores are unchanged. Vendored from the upstream scorer.
+
+## [0.1.9] - 2026-10-24
+
+### Added
+
+- A seventeenth check, agent skills: at least one `.agents/skills/<name>/SKILL.md`. It counts for Codex, Cursor, Devin, Gemini CLI, Kimi Code CLI, OpenHands and Pi, which load that folder, so their scores drop slightly for repos without one. Vendored from the upstream scorer.
+
+### Changed
+
+- Agent labels follow the products' current names: "GPT-5 Codex" is now "Codex" and "Kimi CLI" is "Kimi Code CLI". Model ids are unchanged. Vendored from the upstream scorer.
+- The AGENTS.md / CLAUDE.md check also finds `.claude/CLAUDE.md` and `.claude/AGENTS.md`, after the root files. Vendored from the upstream scorer.
+- The Cursor-rules check counts `.mdc` files in subfolders of `.cursor/rules/` and in `.cursor/rules/` folders up to three directories down, and gives Devin a small weight, since Devin pulls those files into its Knowledge. Vendored from the upstream scorer.
+- The GEMINI.md check counts an AGENTS.md, CLAUDE.md or AGENT.md imported with an `@AGENTS.md` line toward its length. Vendored from the upstream scorer.
+- The dev-env check accepts `.devin/blueprint.yaml` and `.cursor/environment.json`. Vendored from the upstream scorer.
+- The Aider check gives full credit only when `.aider.conf.yml` sets `test-cmd`, `lint-cmd`, `read` or `auto-test: true`; other configs score 50%, an empty one 20%. Vendored from the upstream scorer.
+
+### Fixed
+
+- The Aider check no longer passes on `.aider.conf.yaml`, which Aider never loads. Vendored from the upstream scorer.
+
+## [0.1.8] - 2026-10-21
+
+### Changed
+
+- The dev-env check also accepts `docker-compose.yaml`, and the contributing check `.github/CONTRIBUTING.adoc`. Repos whose only such file has that name score higher. Vendored from the upstream scorer.
+- The AGENTS.md / CLAUDE.md check reads the first of AGENTS.md, CLAUDE.md and AGENT.md that has content, so an empty AGENTS.md no longer hides a full CLAUDE.md. Repos with that pair score higher. Vendored from the upstream scorer.
+- Marketplace `description` in `action.yml` reworded: "Check AI agent readiness on every pull request, with a comment on how it changes your score per coding agent."
+
+### Fixed
+
+- The size check's detail adds "+" to the file count only when counting stopped at its 10,000-file cap; a repo with 5,000 to 10,000 files now shows its exact count. Scores are unchanged. Vendored from the upstream scorer.
+- A directory named like a file (`ci.yml` in `.github/workflows`, `x.mdc` in `.cursor/rules`, `package.json`, `tsconfig.json`, `Cargo.toml`) no longer passes the CI, Cursor-rules, dependency-manifest or type-config check. Only repos relying on such a directory score lower. Vendored from the upstream scorer.
+- A chain of symlinks whose `..` steps through another link can no longer make a check read a file outside the repo. Scores of ordinary repos are unchanged. Vendored from the upstream scorer.
+- `base-ref` set to a branch or tag name now works on a shallow checkout; it failed with 'invalid reference' after fetching.
+
+## [0.1.7] - 2026-10-16
+
+### Changed
+
+- Check details print counts as "14,688 characters" instead of "14688 chars", and say "1 GitHub Actions workflow" / "2 … workflows" instead of "workflow(s)". Check descriptions are reworded in plain language. Scores are unchanged. Vendored from the upstream scorer.
+- The comment's "Signals that changed" section is now "Checks that changed", the name the website uses.
+
+### Fixed
+
+- The Cursor-rules check's detail for a legacy `.cursorrules` file no longer contains backticks, which would print literally now that details render as code spans. Scores are unchanged. Vendored from the upstream scorer.
+- The file a check names as its match (the first test file, `.cursor/rules/*.mdc` or `*.csproj`-style manifest) is now picked by name instead of directory-listing order, so the same commit reports the same file on every machine. Scores are unchanged. Vendored from the upstream scorer.
+
+### Security
+
+- The scorer no longer follows a symlink out of the scored repo, reads only regular files, and reads at most 1 MiB of any file. A tree with `README.md` linked to `/dev/zero` could exhaust memory, and one linked to a file elsewhere on the machine leaked that file's length into the score. An escaping link still counts as one file for the size check; a README over 1 MiB is measured on its first 1 MiB. Scores of ordinary repos are unchanged. Vendored from the upstream scorer.
+- The action now edits only a comment it posted itself. It used to update any PR comment carrying its hidden marker, so anyone could paste the marker into a comment and have the score diff overwrite it. With a PAT, "itself" is the PAT's account. With an installation token (the default `GITHUB_TOKEN`, or a GitHub App's, which comments as `<app-slug>[bot]`) it is any bot account, so App tokens keep updating one comment; a user account's comment is never edited.
+- Signal details in the comment render as code spans. A detail can quote a file name from the PR, which could otherwise inject Markdown, links, images or @-mentions into the bot's comment.
+- `base-ref` values that git could read as an option (a leading `-`, or characters no ref name allows) are refused, and refs are passed to git after `--end-of-options`. Branch names, SHAs and revisions such as `HEAD~1`, `HEAD^2` and `main@{1}` still work.
+
+## [0.1.6] - 2026-10-10
+
+### Changed
+
+- The AGENTS.md / CLAUDE.md check no longer passes on Cursor rule files (`.cursor/rules`, `.cursorrules`); the separate Cursor-rules check already covers them. A repo with only Cursor rules scores lower on this check for every agent, and a `.cursor/rules` directory no longer reads as an empty instructions file. Vendored from the upstream scorer.
+- Agent rationales and source links for Cursor, Devin, Kimi CLI, OpenHands and Pi follow the agents' current docs. No weights changed.
+- The PR comment's per-agent table is headed "Per agent" / "Agent" instead of "Per model" / "Model", matching the website; "model" is kept for the LLM.
+- Action runtime moved from `node20` to `node24`. GitHub has deprecated Node 20 for actions and was already forcing this action onto Node 24 with a warning annotation on every run; the annotation goes away. Self-hosted runners need a runner version that supports `node24` (v2.327.1 or later).
+- Marketplace `description` in `action.yml` reworded: "Comment on each pull request with how it changes your repo's score for AI coding agents."
 
 ## [0.1.5] - 2026-08-23
 
@@ -58,6 +212,19 @@ What does **not** belong here: pure CI / build / lint / test plumbing, dev-only 
 - LICENSE file (MIT) at the repo root — required for Marketplace publish.
 - `tasks/0.1.0/` version plans documenting the v0.1.0 cut: vendor scorer, action runtime, PR comment, CI + smoke, Marketplace publish.
 
+[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.16...v0.1.17
+[0.1.16]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.15...v0.1.16
+[0.1.15]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.14...v0.1.15
+[0.1.14]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.13...v0.1.14
+[0.1.13]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.12...v0.1.13
+[0.1.12]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.11...v0.1.12
+[0.1.11]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.10...v0.1.11
+[0.1.10]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.9...v0.1.10
+[0.1.9]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.8...v0.1.9
+[0.1.8]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.7...v0.1.8
+[0.1.7]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.2...v0.1.3

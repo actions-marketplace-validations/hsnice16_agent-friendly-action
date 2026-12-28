@@ -4,42 +4,36 @@ Instructions for AI coding agents working on `agent-friendly-action`.
 
 ## What this project is
 
-A GitHub Action — published on the GitHub Marketplace — that posts a per-PR delta of the [Agent Friendly Code](https://github.com/hsnice16/agent-friendly-code) score on every pull request. Self-contained: the scorer is bundled into `dist/` so the action keeps working independently of the web app.
-
-Companion to the [agent-friendly-code](https://github.com/hsnice16/agent-friendly-code) web app and to the [agent-friendly-skill](https://github.com/hsnice16/agent-friendly-skill) sibling — both vendor the same scorer, so a change in any one needs to be mirrored to the others. The action is read-only (PR comments only); the web app is the source of truth for score history, the public dashboard, and the canonical scorer; the skill is the local, in-editor counterpart.
+A GitHub Action that comments on each pull request with how it changes the repo's [Agent Friendly Code](https://agentfriendlycode.com) score. The scorer is vendored from [agent-friendly-code](https://github.com/hsnice16/agent-friendly-code), the source of truth, and bundled into `dist/` so the action never needs the website. [agent-friendly-skill](https://github.com/hsnice16/agent-friendly-skill) vendors the same scorer.
 
 ## Stack
 
-- **Node 20** runtime — `action.yml` declares `runs.using: node20`. Local dev needs Node ≥ 20.9.0 (matches `engines.node`).
+- **Node 24** runtime — `action.yml` declares `runs.using: node24`. Local dev needs Node ≥ 20.9.0 (`engines.node`).
 - **TypeScript** — strict mode.
 - **`@actions/core`, `@actions/github`** — only first-party action utilities.
-- **`@vercel/ncc`** — bundles `src/index.ts` + scorer into a single `dist/index.js` that consumers actually load.
-- **Biome** — formatter + linter. Config at `biome.json` (lineWidth 120, parent-aligned). Vendored `src/scoring/` and `src/constants/` are excluded — upstream owns their style.
-- **Lefthook** — git pre-commit hooks run Biome / `tsc --noEmit` / tests / a 300-line file-length cap on `src/**/*.ts`.
+- **`@vercel/ncc`** — bundles `src/index.ts` + scorer into `dist/index.js`.
+- **Biome** — formatter + linter (`biome.json`).
+- **Lefthook** — pre-commit hooks (`lefthook.yml`).
 
 ## Layout
 
 ```text
 action.yml              # Marketplace listing manifest. Lives at repo root (Marketplace requirement).
 biome.json              # formatter + linter config
-lefthook.yml            # pre-commit jobs (biome, typecheck, test, file-length)
+lefthook.yml            # pre-commit hooks
 src/
   index.ts              # entry point — orchestration only
   diff.ts               # pure renderer: RepoScore × RepoScore → markdown (owns COMMENT_MARKER)
-  comment.ts            # Octokit upsert by marker
+  comment.ts            # upsert of the action's own marked comment
+  report-link.ts        # the comment's link to the website
   score-tree.ts         # git worktree mgmt + scoreRepo wrapper
   scoring/              # vendored from upstream lib/scoring/ (do not reformat — sync rule below)
   constants/            # vendored from upstream lib/constants/scoring.ts
 dist/                   # bundled output (committed — this is what consumers run)
-tests/
-  diff.test.ts
+tests/                  # *.test.ts per src module; index.test.ts runs the action against a fake GitHub API
+.github/                # CI and smoke workflows, Dependabot, SECURITY.md, issue/PR templates
 tasks/
-  0.1.0/                # version plans — one folder per release. README-per-release, plus per-task files for multi-task releases.
-  0.1.1/                # single-purpose patch releases keep a README only.
-  0.1.2/
-  0.1.3/
-  0.1.4/
-  0.1.5/
+  <version>/            # one folder per release: a README, plus per-task files for multi-task releases
 CHANGELOG.md            # consumer-facing release log
 LICENSE                 # MIT
 ```
@@ -56,53 +50,50 @@ npm run format          # biome check --write (full repo)
 npm run lint            # biome check (read-only)
 ```
 
-`dist/` is **committed**. CI verifies it's in sync on every push so the published action always matches the source.
+`dist/` is **committed**: consumers run it. CI fails when it has drifted from `src/`.
 
 ## Conventions
 
-- **Exact-pinned deps** in `package.json` (no `^`, no `latest`). Mirrors the upstream rule — deterministic builds, reproducible bundles.
-- **File length**: `src/**/*.ts` stays ≤ 300 lines. Enforced by the lefthook `file-length` job.
+- **Exact-pinned deps** in `package.json` (no `^`, no `latest`), so bundles are reproducible.
+- **File length**: `src/**/*.ts` stays ≤ 300 lines (lefthook and CI).
 - **No comments** explaining *what* the code does. Only *why* — the `COMMENT_MARKER` rationale in `src/diff.ts` is the model.
-- **Vendored code is exempt** from this repo's biome config (see `biome.json`'s ignore list). Do not run `npm run format` against `src/scoring/` or `src/constants/`.
+- **Vendored code is exempt** from Biome (`biome.json` excludes `src/scoring/` and `src/constants/`): upstream owns its style, so don't reformat it from an editor either.
 
 ## Versioning
 
-> **Two kinds of tags, don't confuse them:**
->
-> - **Precise** (e.g. `v0.1.0`) — immutable. Points at exactly one commit, forever.
-> - **Floating** (e.g. `v0`) — mutable. The number after `v` is the **major version**, not "release N". `v0` always points at the latest 0.x.y release; today that's `v0.1.5`, tomorrow it might be `v0.2.0`. Same way `actions/checkout@v4` works.
+Semver tags plus a floating major tag, like `actions/checkout@v7`. A precise tag (`v0.1.6`) never moves; the floating tag (`v0`, later `v1`) is repointed to the latest release of that major, and an old major's tag stays where it last pointed. Consumers use `@v0`, or a precise tag to opt out of updates.
 
-Semver tags with a major-version floating tag:
-
-- Each release gets a precise tag: `v0.1.0`, `v0.2.0`, …, `v1.0.0`, `v1.1.0`, …
-- The floating tag tracks the latest release within a single major version:
-  - During pre-1.0, `v0` is maintained. `v0.1.0` and `v0.2.0` both float on `v0` — the second release does **not** become `v2`.
-  - Once `v1.0.0` ships, `v1` is maintained alongside (and continues to follow the latest 1.x.y). Repeat for future majors. Old floating tags are not deleted; they just stop moving.
-- Consumers pin the floating tag in their workflow (`@v0` for now). Pinning a precise tag (`@v0.1.0`) is also valid for users who want to opt out of automatic minor/patch updates. Marketplace submission happens via the GitHub Releases UI.
-
-Every release tag must be reflected in [`CHANGELOG.md`](./CHANGELOG.md). Move the relevant bullets out of `## [Unreleased]` into a new dated version section as part of the release commit.
+Every release tag gets a dated `CHANGELOG.md` section (bullets moved out of `## [Unreleased]`); [CONTRIBUTING.md](./CONTRIBUTING.md#release-flow) has the steps, including the Marketplace release.
 
 ## Self-containment rule
 
-The action must keep working with no network access to the [agent-friendly-code](https://github.com/hsnice16/agent-friendly-code) web app. Bundle whatever scoring code is required. The web app is **not** contacted at runtime in v1 — if a future runtime weights endpoint ships (upstream `1.0.0/03`), it must be a strict enhancement: behind a feature toggle, with the bundled defaults still serving when the network is unavailable.
+The action must keep working with no network access to the [agent-friendly-code](https://github.com/hsnice16/agent-friendly-code) web app. Bundle whatever scoring code is required. The web app is **not** contacted at runtime. If a future runtime weights endpoint ships (upstream `1.0.0/03`), it must be a strict enhancement: behind a feature toggle, with the bundled defaults still serving when the network is unavailable.
 
 ## Vendored scorer (sync rule)
 
-`src/scoring/` is a vendored copy of `lib/scoring/` from the upstream [`agent-friendly-code`](https://github.com/hsnice16/agent-friendly-code) repo. There is no automatic sync — when upstream changes a signal, weight, or `scorer.ts` shape, those changes are copied here by hand and logged under `## [Unreleased]` in `CHANGELOG.md`.
+`src/scoring/` and `src/constants/` are vendored copies of `lib/scoring/` and `lib/constants/scoring.ts` from the upstream [`agent-friendly-code`](https://github.com/hsnice16/agent-friendly-code) repo. There is no automatic sync — when upstream changes a signal, weight, or `scorer.ts` shape, those changes are copied here by hand and logged under `## [Unreleased]` in `CHANGELOG.md`.
 
-Upstream's [`AGENTS.md`](https://github.com/hsnice16/agent-friendly-code/blob/main/AGENTS.md) (under "Sibling repos") owns the propagation rule — agents working over there are instructed to mirror their scorer changes into this repo **and** into `agent-friendly-skill`. If you find drift, the upstream is the source of truth — **except** for the deliberate prunes listed below.
+Upstream's [`AGENTS.md` → Sibling repos](https://github.com/hsnice16/agent-friendly-code/blob/main/AGENTS.md#sibling-repos) owns the propagation rule. On drift, upstream wins, **except** for the deliberate prunes below.
 
 **Local prunes from upstream** (intentional, do not re-add on sync):
 
-- `src/constants/scoring.ts` — only `SCORE_THRESHOLD_MID`, `SCORE_THRESHOLD_GOOD`, and `DEFAULT_SUGGESTION_LIMIT` are kept. Upstream's `LEADERBOARD_PAGE_SIZE`, `LEADERBOARD_PAGE_SIZE_MOBILE`, and `STRENGTHS_GAPS_VISIBLE_LIMIT` are dashboard-UI-only and not used by the action.
+- `src/constants/scoring.ts` — only `SCORE_THRESHOLD_MID`, `SCORE_THRESHOLD_GOOD`, and `DEFAULT_SUGGESTION_LIMIT` are kept. Every other upstream constant sizes website UI (pagination, list limits, search length); nothing in `lib/scoring/` imports them.
 - `src/scoring/weights.ts` — `MODEL_BY_ID` (a `Record<ModelId, ModelProfile>`) is dropped; the action iterates `MODELS` and never indexes by id, and ncc does not tree-shake the eager `Object.fromEntries` call.
 
 When syncing upstream changes, copy the substantive change (new signal, weight tweak, scoring-logic edit) and re-apply these prunes on top.
 
-Extracting the scorer to a standalone npm package (`agent-friendly-scorer`) is on the upstream's `1.0.0/03` benchmark-harness task. When that lands, this repo will install the package instead of vendoring, and the sync rule plus these prunes both disappear.
+If upstream publishes the scorer as a package, depend on it and delete the vendored copy.
 
 ## Security
 
-The action runs with the workflow's `GITHUB_TOKEN` and reads the consumer's repo contents inside their CI runner — no network egress to third-party services, no token forwarded anywhere. The `agents-badge-token` input is an opt-in **marker only** (the action exits silently when empty); do not treat it as a credential to validate against an upstream service.
+The action runs on PR content, so treat the scored tree as untrusted:
 
-If you spot a vulnerability — e.g. a way to make the action exfiltrate the token, comment on a PR it shouldn't, or run code it shouldn't — email <hsnice16@gmail.com> rather than opening a public issue. Coordinated disclosure preferred.
+- Never execute anything from it. The scorer only reads files, doesn't follow symlinks out of the tree or descend into linked folders in its walks, and caps each read at 1 MiB.
+- Text from the tree (file names in check details) goes into the comment as a code span (`codeSpan` in `src/diff.ts`), never raw Markdown.
+- Only a comment that starts with the marker and is by the token's own account is edited; an installation token can't tell its login, so any bot account matches (`isOwnComment` in `src/comment.ts`).
+- `base-ref` is validated and passed to git after `--end-of-options` (`isSafeRef` in `src/score-tree.ts`).
+- The token is used only for the GitHub API and never logged. `agents-badge-token` is an on/off switch, not a credential.
+- A repo's name goes into a website link only when GitHub says it is public (`reportLink` in `src/report-link.ts`); unknown counts as private.
+- Never recommend `pull_request_target` with a checkout of the PR: a run whose token can't comment writes to the job summary instead.
+
+Report a vulnerability as [`.github/SECURITY.md`](./.github/SECURITY.md) says, not in a public issue.

@@ -1,48 +1,68 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { resolveRelative } from "./helpers";
+import { entryKind, isFileEntry, isRealDir, resolveRelative } from "./helpers";
+import { foldersNamed } from "./nearby";
 import type { Signal } from "./types";
 
 const LABEL = "Cursor rules (.cursor/rules)";
 
+// Grok Build's desktop app reads `.mdc` (not `.md`) in `.cursor/rules/`, its
+// subfolders, and any subdirectory's `.cursor/rules/` (Cursor CLI changelog).
+const SUBFOLDER_DEPTH = 3;
+
+function list(repo: string, rel: string): string[] {
+  try {
+    // Sorted: readdir order is filesystem-dependent, and the first hit becomes matchedPath.
+    return readdirSync(join(repo, rel)).sort();
+  } catch {
+    return [];
+  }
+}
+
+function mdcFiles(repo: string, rel: string, depth: number, out: string[]): void {
+  for (const e of list(repo, rel)) {
+    const child = `${rel}/${e}`;
+    const kind = entryKind(repo, join(repo, child));
+    if (kind === "dir") {
+      if (depth < SUBFOLDER_DEPTH && isRealDir(join(repo, child))) mdcFiles(repo, child, depth + 1, out);
+    } else if (e.toLowerCase().endsWith(".mdc") && isFileEntry(repo, join(repo, child))) {
+      out.push(child);
+    }
+  }
+}
+
 export const cursorRules: Signal = {
   label: LABEL,
   id: "cursor_rules",
-  description: "Cursor's canonical instruction surface — `.cursor/rules/*.mdc` (modern) or `.cursorrules` (legacy).",
+  description: "Grok Build's project rules: `.cursor/rules/*.mdc`, or the legacy `.cursorrules`.",
   improveSuggestion:
-    "Add `.cursor/rules/*.mdc` files describing how Cursor should work in this repo (architecture, conventions, naming). The legacy `.cursorrules` file is still read but is deprecated.",
+    "Add `.cursor/rules/*.mdc` files describing how Grok Build should work in this repo (architecture, conventions, naming). Its docs call the single `.cursorrules` file legacy and say it will be deprecated.",
   check: (repo) => {
-    const dir = resolveRelative(repo, ".cursor/rules");
+    const dirs = foldersNamed(repo, [".cursor/rules"]);
+    const mdc: string[] = [];
+    for (const d of dirs) mdcFiles(repo, d, 0, mdc);
 
-    if (dir) {
-      const abs = join(repo, dir);
+    if (mdc.length > 0) {
+      const onlyRoot = mdc.every((p) => p.toLowerCase().startsWith(".cursor/rules/"));
 
-      try {
-        if (statSync(abs).isDirectory()) {
-          const mdc = readdirSync(abs).filter((f) => f.toLowerCase().endsWith(".mdc"));
-
-          if (mdc.length > 0) {
-            return {
-              pass: 1,
-              label: LABEL,
-              id: "cursor_rules",
-              matchedPath: `${dir}/${mdc[0]}`,
-              detail: `${mdc.length} .mdc file${mdc.length === 1 ? "" : "s"} in .cursor/rules/`,
-            };
-          }
-        }
-      } catch {}
+      return {
+        pass: 1,
+        label: LABEL,
+        id: "cursor_rules",
+        matchedPath: mdc[0],
+        detail: `${mdc.length} .mdc file${mdc.length === 1 ? "" : "s"} in ${onlyRoot ? ".cursor/rules/" : ".cursor/rules/ folders"}`,
+      };
     }
 
     const legacy = resolveRelative(repo, ".cursorrules");
-    if (legacy) {
+    if (legacy && isFileEntry(repo, join(repo, legacy))) {
       return {
         pass: 0.5,
         label: LABEL,
         id: "cursor_rules",
         matchedPath: legacy,
-        detail: "Legacy .cursorrules — Cursor still reads it, but `.cursor/rules/*.mdc` is preferred",
+        detail: "Only the legacy .cursorrules — Grok Build's docs say it will be deprecated",
       };
     }
 
